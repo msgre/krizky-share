@@ -226,3 +226,14 @@ def test_prepare_jinja2_environment_registers_templates_and_global(tmp_path):
     assert "share_links" in env.globals
     plugin.prepare_jinja2_environment(env=env, config={}, config_dir=tmp_path)
     assert len(env.loader.loaders) == 3
+
+
+@pytest.mark.parametrize(("title", "expected"), [(2027, 'content="2027"'), (None, None)])
+def test_site_title_that_is_not_text(tmp_path, title, expected):
+    plugin = SharePlugin()
+    config = {"site": {"title": title}}
+    plugin.extra_template_vars(config=config, config_dir=tmp_path, conn=None)
+    for instance in (plugin, SharePlugin()):
+        html = instance.inject_head(page_cfg={}, config=config)
+        assert ("og:site_name" in html) is bool(expected)
+        assert expected is None or expected in html

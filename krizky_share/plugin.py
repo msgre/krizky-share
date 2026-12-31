@@ -46,6 +46,12 @@ def _share_links(config: dict):
     return _links
 
 
+def _raw_site_title(config: dict) -> str:
+    """Return ``site.title`` as text; YAML reads ``title: 2027`` as a number."""
+    title = config.get("site", {}).get("title")
+    return "" if title is None else str(title)
+
+
 def _render_site_title(config: dict, config_dir: Path, conn) -> str:
     """Render ``site.title`` the way core does, with ``tables`` and ``docs`` available.
 
@@ -97,7 +103,7 @@ class SharePlugin:
     @hookimpl
     def extra_template_vars(self, config, config_dir, conn):
         """Render site.title for inject_head, which gets only the raw config."""
-        title = config.get("site", {}).get("title", "")
+        title = _raw_site_title(config)
         # A literal title needs no tables, so skip loading them.
         is_template = any(mark in title for mark in ("{{", "{%", "{#"))
         self._site_title = _render_site_title(config, config_dir, conn) if is_template else title
@@ -121,8 +127,9 @@ class SharePlugin:
         parts: list[str] = []
 
         # Core always calls extra_template_vars first; the raw title covers direct calls.
-        raw_title = site.get("title", "")
-        site_title = (raw_title if self._site_title is None else self._site_title).strip()
+        site_title = (
+            _raw_site_title(config) if self._site_title is None else self._site_title
+        ).strip()
         if site_title:
             parts.append(f'<meta property="og:site_name" content="{_esc(site_title)}">')
 
