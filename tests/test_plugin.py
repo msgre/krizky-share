@@ -138,6 +138,7 @@ def site_dir(tmp_path):
         ("{{ tables.texts.name.text }}", "Hrady &amp; zámky"),
         ("{{ docs.about }}", "Text z dokumentu"),
         ("{% if tables.texts %}Ano{% endif %}", "Ano"),
+        ("Název{# interní poznámka #}", "Název"),
         ("Pevný název", "Pevný název"),
     ],
 )

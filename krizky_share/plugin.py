@@ -99,7 +99,7 @@ class SharePlugin:
         """Render site.title for inject_head, which gets only the raw config."""
         title = config.get("site", {}).get("title", "")
         # A literal title needs no tables, so skip loading them.
-        is_template = "{{" in title or "{%" in title
+        is_template = any(mark in title for mark in ("{{", "{%", "{#"))
         self._site_title = _render_site_title(config, config_dir, conn) if is_template else title
 
     # ------------------------------------------------------------------
