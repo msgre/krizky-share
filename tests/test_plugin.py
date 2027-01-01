@@ -1,6 +1,10 @@
 """Tests for krizky_share.plugin — hookimpl wiring."""
 
+import sqlite3
+
+import pytest
 from jinja2 import ChoiceLoader, Environment, FileSystemLoader
+from krizky.site import build_site
 
 from krizky_share.plugin import _PLUGIN_TEMPLATES, SharePlugin, _share_links
 
@@ -112,6 +116,53 @@ def test_inject_head_escapes_html_in_values():
     assert 'content="A &quot;B&quot; &amp; &lt;C&gt;"' in html
 
 
+@pytest.fixture
+def site_dir(tmp_path):
+    """Minimal site: one table, one doc and a page with head_injections."""
+    docs = tmp_path / "sources" / "docs" / "about" / "transformed"
+    docs.mkdir(parents=True)
+    (docs / "about.md").write_text("Text z dokumentu", encoding="utf-8")
+    (tmp_path / "templates").mkdir()
+    (tmp_path / "templates" / "index.html").write_text(
+        "<head>{{ head_injections | safe }}</head>", encoding="utf-8"
+    )
+    with sqlite3.connect(tmp_path / "sources" / "data.db") as conn:
+        conn.execute("CREATE TABLE texts (key TEXT, text TEXT)")
+        conn.execute("INSERT INTO texts VALUES ('name', 'Hrady & zámky')")
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("{{ tables.texts.name.text }}", "Hrady &amp; zámky"),
+        ("{{ docs.about }}", "Text z dokumentu"),
+        ("{% if tables.texts %}Ano{% endif %}", "Ano"),
+        ("Název{# interní poznámka #}", "Název"),
+        ("Pevný název", "Pevný název"),
+    ],
+)
+def test_og_site_name_is_rendered_in_build(site_dir, title, expected):
+    """Build through core: og:site_name holds the rendered title, not the raw template."""
+    config = {
+        "sources": {
+            "output": "sources",
+            "database": "data.db",
+            "tables": {"texts": {"main": True, "key": "key"}},
+            "docs": {"about": {"output": "about.md"}},
+        },
+        "site": {
+            "title": title,
+            "output": "out",
+            "templates": "templates",
+            "pages": {"index": {"path": "/index.html", "template": "index.html"}},
+        },
+    }
+    build_site(config, site_dir)
+    html = (site_dir / "out" / "index.html").read_text(encoding="utf-8")
+    assert f'<meta property="og:site_name" content="{expected}">' in html
+
+
 # ---------------------------------------------------------------------------
 # inject_body_end
 # ---------------------------------------------------------------------------
@@ -175,3 +226,14 @@ def test_prepare_jinja2_environment_registers_templates_and_global(tmp_path):
     assert "share_links" in env.globals
     plugin.prepare_jinja2_environment(env=env, config={}, config_dir=tmp_path)
     assert len(env.loader.loaders) == 3
+
+
+@pytest.mark.parametrize(("title", "expected"), [(2027, 'content="2027"'), (None, None)])
+def test_site_title_that_is_not_text(tmp_path, title, expected):
+    plugin = SharePlugin()
+    config = {"site": {"title": title}}
+    plugin.extra_template_vars(config=config, config_dir=tmp_path, conn=None)
+    for instance in (plugin, SharePlugin()):
+        html = instance.inject_head(page_cfg={}, config=config)
+        assert ("og:site_name" in html) is bool(expected)
+        assert expected is None or expected in html

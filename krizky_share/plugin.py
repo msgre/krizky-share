@@ -3,8 +3,10 @@
 import logging
 from pathlib import Path
 
+from krizky.db import fetch_table
 from krizky.hooks import hookimpl
 from krizky.plugin_helpers import register_plugin_templates, replace_tree
+from krizky.render import render_config_str
 
 from krizky_share.networks import NETWORKS, build_share_link, resolve_networks
 
@@ -44,15 +46,45 @@ def _share_links(config: dict):
     return _links
 
 
+def _raw_site_title(config: dict) -> str:
+    """Return ``site.title`` as text; YAML reads ``title: 2027`` as a number."""
+    title = config.get("site", {}).get("title")
+    return "" if title is None else str(title)
+
+
+def _render_site_title(config: dict, config_dir: Path, conn) -> str:
+    """Render ``site.title`` the way core does, with ``tables`` and ``docs`` available.
+
+    Core renders the title only into the template context, hooks get the raw config.
+    """
+    sources = config.get("sources", {})
+    docs_dir = Path(config_dir) / sources.get("output", "") / "docs"
+
+    docs = {}
+    for name, doc in sources.get("docs", {}).items():
+        path = docs_dir / name / "transformed" / doc["output"]
+        docs[name] = path.read_text(encoding="utf-8") if path.exists() else ""
+
+    tables = {
+        name: fetch_table(conn, name, key_col=table.get("key"))
+        for name, table in sources.get("tables", {}).items()
+    }
+    return render_config_str(config["site"]["title"], tables=tables, docs=docs)
+
+
 class SharePlugin:
     """Social sharing plugin for krizky.
 
     Hooks:
     - prepare_jinja2_environment: registers plugin templates and share_links() global
+    - extra_template_vars: renders site.title for og:site_name (adds no variables)
     - inject_head: emits site-wide OG defaults (og:site_name, og:locale, twitter:site, default image)
     - inject_body_end: injects the SVG icon sprite
     - copy_plugin_assets: recreates output/krizky-share/ with CSS/JS/sprite assets
     """
+
+    def __init__(self):
+        self._site_title: str | None = None
 
     # ------------------------------------------------------------------
     # prepare_jinja2_environment
@@ -63,6 +95,18 @@ class SharePlugin:
         """Register plugin templates and the share_links global."""
         register_plugin_templates(env, _PLUGIN_TEMPLATES)
         env.globals["share_links"] = _share_links(config)
+
+    # ------------------------------------------------------------------
+    # extra_template_vars — the only hook with the DB connection
+    # ------------------------------------------------------------------
+
+    @hookimpl
+    def extra_template_vars(self, config, config_dir, conn):
+        """Render site.title for inject_head, which gets only the raw config."""
+        title = _raw_site_title(config)
+        # A literal title needs no tables, so skip loading them.
+        is_template = any(mark in title for mark in ("{{", "{%", "{#"))
+        self._site_title = _render_site_title(config, config_dir, conn) if is_template else title
 
     # ------------------------------------------------------------------
     # inject_head — site-wide OG/Twitter defaults
@@ -82,7 +126,10 @@ class SharePlugin:
 
         parts: list[str] = []
 
-        site_title = site.get("title", "").strip()
+        # Core always calls extra_template_vars first; the raw title covers direct calls.
+        site_title = (
+            _raw_site_title(config) if self._site_title is None else self._site_title
+        ).strip()
         if site_title:
             parts.append(f'<meta property="og:site_name" content="{_esc(site_title)}">')
 

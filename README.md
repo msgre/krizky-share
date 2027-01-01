@@ -29,6 +29,8 @@ site:
 
 Bez sekce `share:` plugin běží s defaulty (všechny sítě, žádné vlastní twitter_site / default_image).
 
+`og:site_name` je vykreslený `site.title`, takže v něm fungují i odkazy na `tables` a `docs`.
+
 `og:locale` se odvozuje z `site.language` (BCP 47 pomlčka → OG podtržítko, např. `cs-CZ` → `cs_CZ`).
 
 ## Nutné úpravy šablon
